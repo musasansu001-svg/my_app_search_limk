@@ -51,6 +51,7 @@ df = load_questions(CSV_PATH)
 
 st.title("📝 中学受験 塾 by むさ")
 st.caption("カテゴリ・学校を選んでランダムに出題できます（どちらか一方だけでもOK）")
+st.caption("一行問題に挑戦　志望校目指して努力してきた君ならできる！　合格をつかみとろう！")
 
 st.subheader("出題設定")
 
