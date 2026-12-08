@@ -34,6 +34,7 @@ def load_questions(path: str) -> pd.DataFrame:
         "sub_category",
         "difficulty",
         "school",
+        "year",
         "question",
         "answer",
         "explanation",
@@ -113,6 +114,8 @@ if "current_questions" in st.session_state and not st.session_state["current_que
                 meta_parts.append(f"難易度：{row['difficulty']}")
             if row.get("school"):
                 meta_parts.append(f"学校：{row['school']}")
+            if row.get("year"):
+                meta_parts.append(f"年度：{row['year']}")
 
             if meta_parts:
                 st.caption(" / ".join(meta_parts))
