@@ -1,0 +1,206 @@
+import random
+import unicodedata
+import pandas as pd
+import streamlit as st
+
+CSV_PATH = "question.csv"  # リポジトリのCSV名に合わせて設定
+
+
+def normalize_answer(text: str) -> str:
+    """解答比較用に全角→半角、前後空白を正規化する"""
+    if text is None:
+        return ""
+    return unicodedata.normalize("NFKC", str(text)).strip()
+
+
+@st.cache_data(ttl=3600)
+def load_questions(path: str) -> pd.DataFrame:
+    df = pd.read_csv(path)
+    # 列名の前後空白を削除
+    df.columns = [str(c).strip() for c in df.columns]
+
+    # 必須列の確認
+    for required_col in ["category", "school", "question", "answer"]:
+        if required_col not in df.columns:
+            st.error(
+                f"CSVに '{required_col}' 列が見つかりません。"
+                f"現在の列名: {list(df.columns)}"
+            )
+            st.stop()
+
+    text_cols = [
+        "id",
+        "category",
+        "sub_category",
+        "difficulty",
+        "school",
+        "question",
+        "answer",
+        "explanation",
+        "note_url",
+    ]
+    for col in text_cols:
+        if col in df.columns:
+            df[col] = df[col].fillna("").astype(str).str.strip()
+        elif col == "note_url":
+            df["note_url"] = ""
+    return df
+
+
+df = load_questions(CSV_PATH)
+
+st.title("📝 中学受験 塾 by むさ")
+st.caption("カテゴリ・学校を選んでランダムに出題できます（どちらか一方だけでもOK）")
+
+st.subheader("出題設定")
+
+col1, col2 = st.columns(2)
+
+# 1. category の選択肢
+categories = ["すべて"] + sorted([c for c in df["category"].unique() if c])
+with col1:
+    selected_category = st.selectbox("カテゴリ（category）", categories)
+
+# 2. school の選択肢
+schools = ["すべて"] + sorted([s for s in df["school"].unique() if s])
+with col2:
+    selected_school = st.selectbox("学校（school）", schools)
+
+# 3. 絞り込み処理（どちらか一方だけでも、両方指定でも対応）
+filtered_df = df.copy()
+if selected_category != "すべて":
+    filtered_df = filtered_df[filtered_df["category"] == selected_category]
+if selected_school != "すべて":
+    filtered_df = filtered_df[filtered_df["school"] == selected_school]
+
+matched_count = len(filtered_df)
+st.write(f"該当する問題：**{matched_count}問**")
+
+if matched_count == 0:
+    st.warning("条件に一致する問題がありません。別のカテゴリや学校を選んでください。")
+else:
+    base_counts = [1, 3, 5, 10, 20]
+    count_options = [n for n in base_counts if n <= matched_count]
+    if matched_count not in count_options:
+        count_options.append(matched_count)
+    count_options = sorted(count_options)
+
+    default_index = count_options.index(5) if 5 in count_options else len(count_options) - 1
+    desired_count = st.selectbox("出題する問題数", count_options, index=default_index)
+
+    if st.button("🎲 ランダムに出題する", type="primary"):
+        sampled_indices = random.sample(list(filtered_df.index), k=desired_count)
+        st.session_state["current_questions"] = df.loc[sampled_indices].reset_index(drop=True)
+        st.session_state["graded_result"] = None
+
+# 4. 出題表示と「まとめて採点する」
+if "current_questions" in st.session_state and not st.session_state["current_questions"].empty:
+    q_df = st.session_state["current_questions"]
+    st.divider()
+    st.subheader(f"今回の問題：全{len(q_df)}問")
+
+    for idx, row in q_df.iterrows():
+        with st.container(border=True):
+            st.markdown(f"### 第{idx + 1}問")
+
+            meta_parts = []
+            if row.get("category"):
+                meta_parts.append(f"カテゴリ：{row['category']}")
+            if row.get("sub_category"):
+                meta_parts.append(f"単元：{row['sub_category']}")
+            if row.get("difficulty"):
+                meta_parts.append(f"難易度：{row['difficulty']}")
+            if row.get("school"):
+                meta_parts.append(f"学校：{row['school']}")
+
+            if meta_parts:
+                st.caption(" / ".join(meta_parts))
+
+            st.write(row["question"])
+            st.text_input("解答を入力してください", key=f"ans_{idx}")
+
+    if st.button("📝 まとめて採点する", type="primary"):
+        results = []
+        correct_count = 0
+
+        for idx, row in q_df.iterrows():
+            user_ans = st.session_state.get(f"ans_{idx}", "")
+            correct_ans = row.get("answer", "")
+
+            is_correct = normalize_answer(user_ans) == normalize_answer(correct_ans)
+            if is_correct:
+                correct_count += 1
+
+            results.append(
+                {
+                    "index": idx,
+                    "is_correct": is_correct,
+                    "user_ans": user_ans,
+                    "correct_ans": correct_ans,
+                    "question": row.get("question", ""),
+                    "explanation": row.get("explanation", ""),
+                    "category": row.get("category", ""),
+                    "school": row.get("school", ""),
+                    "note_url": row.get("note_url", ""),
+                }
+            )
+
+        st.session_state["graded_result"] = {
+            "total": len(q_df),
+            "correct": correct_count,
+            "items": results,
+        }
+
+# 5. 採点結果と解説の表示
+if st.session_state.get("graded_result"):
+    res = st.session_state["graded_result"]
+    total = res["total"]
+    correct = res["correct"]
+    rate = (correct / total * 100) if total > 0 else 0.0
+
+    st.divider()
+    st.subheader("🏆 採点結果")
+
+    m1, m2 = st.columns(2)
+    m1.metric("正解数", f"{correct} / {total} 問")
+    m2.metric("正答率", f"{rate:.1f}%")
+
+    st.info("解説を確認して復習しましょう！")
+    st.subheader("問題ごとの結果")
+
+    for item in res["items"]:
+        mark = "⭕ 正解" if item["is_correct"] else "❌ 不正解"
+        label = f"第{item['index'] + 1}問：{mark}"
+
+        with st.expander(label, expanded=not item["is_correct"]):
+            st.write(item["question"])
+            st.write(f"**あなたの解答：** {item['user_ans'] if item['user_ans'] else '（未入力）'}")
+            st.write(f"**正解：** {item['correct_ans']}")
+            if item["explanation"]:
+                st.markdown("**解説**")
+                st.write(item["explanation"])
+
+            note_url = item.get("note_url", "").strip()
+            if note_url.startswith(("http://", "https://")):
+                st.link_button("📖 関連するnote記事・予想問題を見る", note_url)
+
+
+# =====================================
+# YouTube・noteへのリンク
+# =====================================
+
+st.divider()
+
+st.subheader("📚 むさの算数学習コンテンツ")
+
+st.markdown(
+    """
+    ### 🎥 YouTube  
+    学校別の予想問題の解説動画を投稿してます
+    [中学受験 塾 by むさ](https://www.youtube.com/channel/UCLRSIwS6mGemdKWtP71rI5Q) 
+
+    ### 📖 note　
+    学校別の予想問題、解答用紙、解答、解説を記載してます
+    [むさの中学受験算数教材](https://note.com/musasansu_001)
+    """
+)
