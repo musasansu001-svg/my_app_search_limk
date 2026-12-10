@@ -59,9 +59,11 @@ def load_questions(path: str) -> pd.DataFrame:
 
 df = load_questions(CSV_PATH)
 
-# 学習履歴（できた問題）の初期化
+# 学習履歴・出題回の初期化
 if "solved_history" not in st.session_state:
     st.session_state["solved_history"] = {}
+if "quiz_round" not in st.session_state:
+    st.session_state["quiz_round"] = 0
 
 st.title("📝 中学受験 塾 by むさ")
 st.caption("カテゴリ・学校を選んでランダムに出題できます（どちらか一方だけでもOK）")
@@ -104,11 +106,7 @@ else:
     desired_count = st.selectbox("出題する問題数", count_options, index=default_index)
 
     if st.button("🎲 ランダムに出題する", type="primary"):
-        # 前回の解答入力値をクリア
-        for key in list(st.session_state.keys()):
-            if key.startswith("ans_"):
-                del st.session_state[key]
-
+        st.session_state["quiz_round"] += 1
         sampled_indices = random.sample(list(filtered_df.index), k=desired_count)
         st.session_state["current_questions"] = df.loc[sampled_indices].reset_index(drop=True)
         st.session_state["graded_result"] = None
@@ -116,6 +114,7 @@ else:
 # 4. 出題表示と「まとめて採点する」
 if "current_questions" in st.session_state and not st.session_state["current_questions"].empty:
     q_df = st.session_state["current_questions"]
+    current_round = st.session_state["quiz_round"]
     st.divider()
     st.subheader(f"今回の問題：全{len(q_df)}問")
 
@@ -139,14 +138,14 @@ if "current_questions" in st.session_state and not st.session_state["current_que
                 st.caption(" / ".join(meta_parts))
 
             st.write(row["question"])
-            st.text_input("解答を入力してください", key=f"ans_{idx}")
+            st.text_input("解答を入力してください", key=f"ans_{current_round}_{idx}")
 
     if st.button("📝 まとめて採点する", type="primary"):
         results = []
         correct_count = 0
 
         for idx, row in q_df.iterrows():
-            user_ans = st.session_state.get(f"ans_{idx}", "")
+            user_ans = st.session_state.get(f"ans_{current_round}_{idx}", "")
             correct_ans = row.get("answer", "")
 
             is_correct = normalize_answer(user_ans) == normalize_answer(correct_ans)
