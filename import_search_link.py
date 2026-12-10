@@ -13,6 +13,15 @@ def normalize_answer(text: str) -> str:
     return unicodedata.normalize("NFKC", str(text)).strip()
 
 
+def format_explanation(text: str) -> str:
+    """CSV内の改行や \\n を整理し、Markdownで確実に改行させる"""
+    if not text:
+        return ""
+    exp_raw = str(text).replace("\r\n", "\n").replace("\\n", "\n")
+    lines = [line.strip() for line in exp_raw.split("\n") if line.strip()]
+    return "  \n".join(lines)
+
+
 @st.cache_data(ttl=3600)
 def load_questions(path: str) -> pd.DataFrame:
     df = pd.read_csv(path)
@@ -52,7 +61,7 @@ df = load_questions(CSV_PATH)
 
 st.title("📝 中学受験 塾 by むさ")
 st.caption("カテゴリ・学校を選んでランダムに出題できます（どちらか一方だけでもOK）")
-st.caption("一行問題に挑戦　志望校目指して努力してきた君ならできる！　合格をつかみとろう！")
+st.caption("一行問題に挑戦 志望校目指して努力してきた君ならできる！ 合格をつかみとろう！")
 
 st.subheader("出題設定")
 
@@ -91,6 +100,11 @@ else:
     desired_count = st.selectbox("出題する問題数", count_options, index=default_index)
 
     if st.button("🎲 ランダムに出題する", type="primary"):
+        # 前回の入力値をクリア
+        for key in list(st.session_state.keys()):
+            if key.startswith("ans_"):
+                del st.session_state[key]
+
         sampled_indices = random.sample(list(filtered_df.index), k=desired_count)
         st.session_state["current_questions"] = df.loc[sampled_indices].reset_index(drop=True)
         st.session_state["graded_result"] = None
@@ -182,7 +196,7 @@ if st.session_state.get("graded_result"):
             st.write(f"**正解：** {item['correct_ans']}")
             if item["explanation"]:
                 st.markdown("**解説**")
-                st.write(item["explanation"])
+                st.markdown(format_explanation(item["explanation"]))
 
             note_url = item.get("note_url", "").strip()
             if note_url.startswith(("http://", "https://")):
@@ -203,7 +217,7 @@ st.markdown(
     学校別の予想問題の解説動画を投稿してます
     [中学受験 塾 by むさ](https://www.youtube.com/channel/UCLRSIwS6mGemdKWtP71rI5Q) 
 
-    ### 📖 note　
+    ### 📖 note 
     学校別の予想問題、解答用紙、解答、解説を記載してます
     [むさの中学受験算数教材](https://note.com/musasansu_001)
     """
