@@ -59,6 +59,10 @@ def load_questions(path: str) -> pd.DataFrame:
 
 df = load_questions(CSV_PATH)
 
+# 学習履歴（できた問題）の初期化
+if "solved_history" not in st.session_state:
+    st.session_state["solved_history"] = {}
+
 st.title("📝 中学受験 塾 by むさ")
 st.caption("カテゴリ・学校を選んでランダムに出題できます（どちらか一方だけでもOK）")
 st.caption("一行問題に挑戦 志望校目指して努力してきた君ならできる！ 合格をつかみとろう！")
@@ -100,7 +104,7 @@ else:
     desired_count = st.selectbox("出題する問題数", count_options, index=default_index)
 
     if st.button("🎲 ランダムに出題する", type="primary"):
-        # 前回の入力値をクリア
+        # 前回の解答入力値をクリア
         for key in list(st.session_state.keys()):
             if key.startswith("ans_"):
                 del st.session_state[key]
@@ -148,6 +152,22 @@ if "current_questions" in st.session_state and not st.session_state["current_que
             is_correct = normalize_answer(user_ans) == normalize_answer(correct_ans)
             if is_correct:
                 correct_count += 1
+
+            # 「できた問題」履歴を更新
+            q_key = row.get("id") or row.get("question", f"q_{idx}")
+            prev = st.session_state["solved_history"].get(q_key, {})
+            ever_correct = prev.get("ever_correct", False) or is_correct
+
+            st.session_state["solved_history"][q_key] = {
+                "id": row.get("id", ""),
+                "category": row.get("category", ""),
+                "sub_category": row.get("sub_category", ""),
+                "school": row.get("school", ""),
+                "question": row.get("question", ""),
+                "ever_correct": ever_correct,
+                "last_result": "⭕ 正解" if is_correct else "❌ 不正解",
+                "attempts": prev.get("attempts", 0) + 1,
+            }
 
             results.append(
                 {
@@ -201,6 +221,38 @@ if st.session_state.get("graded_result"):
             note_url = item.get("note_url", "").strip()
             if note_url.startswith(("http://", "https://")):
                 st.link_button("📖 関連するnote記事・予想問題を見る", note_url)
+
+# 6. 折りたたみ式の「できた問題・学習管理表」
+history_dict = st.session_state.get("solved_history", {})
+total_questions = len(df)
+solved_count = sum(1 for v in history_dict.values() if v.get("ever_correct"))
+
+st.divider()
+with st.expander(f"📋 できた問題・学習管理表（できた：{solved_count} / {total_questions} 問）", expanded=False):
+    if history_dict:
+        rows_for_table = []
+        for v in history_dict.values():
+            rows_for_table.append(
+                {
+                    "状態": "✅ できた" if v["ever_correct"] else "📝 要復習",
+                    "ID": v["id"],
+                    "カテゴリ": v["category"],
+                    "単元": v["sub_category"],
+                    "学校": v["school"],
+                    "前回": v["last_result"],
+                    "挑戦回数": v["attempts"],
+                    "問題": v["question"][:30] + ("…" if len(v["question"]) > 30 else ""),
+                }
+            )
+
+        history_df = pd.DataFrame(rows_for_table)
+        st.dataframe(history_df, use_container_width=True, hide_index=True)
+
+        if st.button("🔄 学習履歴をリセットする"):
+            st.session_state["solved_history"] = {}
+            st.rerun()
+    else:
+        st.caption("まだ採点済みの問題はありません。問題を解いて「まとめて採点する」を押すとここに記録されます。")
 
 
 # =====================================
