@@ -1,9 +1,11 @@
+from pathlib import Path
 import random
 import unicodedata
 import pandas as pd
 import streamlit as st
 
 CSV_PATH = "question.csv"  # リポジトリのCSV名に合わせて設定
+BASE_DIR = Path(__file__).resolve().parent
 
 
 def normalize_answer(text: str) -> str:
@@ -22,13 +24,38 @@ def format_explanation(text: str) -> str:
     return "  \n".join(lines)
 
 
+def resolve_image_path(rel_or_abs_path: str) -> Path | None:
+    """画像パスを解決し、存在すればPathを返す"""
+    cleaned = str(rel_or_abs_path or "").strip()
+    if not cleaned:
+        return None
+    p = Path(cleaned)
+    if p.is_absolute():
+        return p if p.exists() else None
+    candidate = BASE_DIR / p
+    if candidate.exists():
+        return candidate
+    cwd_candidate = Path.cwd() / p
+    return cwd_candidate if cwd_candidate.exists() else None
+
+
+def render_image_if_present(path_str: str, caption: str = "", missing_label: str = "画像") -> None:
+    """指定された画像パスが存在すれば表示し、見つからなければ警告を出す"""
+    cleaned = str(path_str or "").strip()
+    if not cleaned:
+        return
+    resolved = resolve_image_path(cleaned)
+    if resolved is not None:
+        st.image(str(resolved), caption=caption or None, use_container_width=True)
+    else:
+        st.warning(f"{missing_label}が見つかりません: {cleaned}")
+
+
 @st.cache_data(ttl=3600)
 def load_questions(path: str) -> pd.DataFrame:
     df = pd.read_csv(path)
-    # 列名の前後空白を削除
     df.columns = [str(c).strip() for c in df.columns]
 
-    # 必須列の確認
     for required_col in ["category", "school", "question", "answer"]:
         if required_col not in df.columns:
             st.error(
@@ -45,15 +72,17 @@ def load_questions(path: str) -> pd.DataFrame:
         "school",
         "year",
         "question",
+        "image",
         "answer",
         "explanation",
+        "explanation_image",
         "note_url",
     ]
     for col in text_cols:
         if col in df.columns:
             df[col] = df[col].fillna("").astype(str).str.strip()
-        elif col == "note_url":
-            df["note_url"] = ""
+        else:
+            df[col] = ""
     return df
 
 
@@ -83,7 +112,7 @@ schools = ["すべて"] + sorted([s for s in df["school"].unique() if s])
 with col2:
     selected_school = st.selectbox("学校（school）", schools)
 
-# 3. 絞り込み処理（どちらか一方だけでも、両方指定でも対応）
+# 3. 絞り込み処理
 filtered_df = df.copy()
 if selected_category != "すべて":
     filtered_df = filtered_df[filtered_df["category"] == selected_category]
@@ -138,6 +167,11 @@ if "current_questions" in st.session_state and not st.session_state["current_que
                 st.caption(" / ".join(meta_parts))
 
             st.write(row["question"])
+            render_image_if_present(
+                row.get("image", ""),
+                caption=f"第{idx + 1}問の図形",
+                missing_label="問題図形",
+            )
             st.text_input("解答を入力してください", key=f"ans_{current_round}_{idx}")
 
     if st.button("📝 まとめて採点する", type="primary"):
@@ -152,7 +186,6 @@ if "current_questions" in st.session_state and not st.session_state["current_que
             if is_correct:
                 correct_count += 1
 
-            # 「できた問題」履歴を更新
             q_key = row.get("id") or row.get("question", f"q_{idx}")
             prev = st.session_state["solved_history"].get(q_key, {})
             ever_correct = prev.get("ever_correct", False) or is_correct
@@ -176,6 +209,7 @@ if "current_questions" in st.session_state and not st.session_state["current_que
                     "correct_ans": correct_ans,
                     "question": row.get("question", ""),
                     "explanation": row.get("explanation", ""),
+                    "explanation_image": row.get("explanation_image", ""),
                     "category": row.get("category", ""),
                     "school": row.get("school", ""),
                     "note_url": row.get("note_url", ""),
@@ -216,10 +250,16 @@ if st.session_state.get("graded_result"):
             if item["explanation"]:
                 st.markdown("**解説**")
                 st.markdown(format_explanation(item["explanation"]))
+            render_image_if_present(
+                item.get("explanation_image", ""),
+                caption="解説図形（補助線など）",
+                missing_label="解説図形",
+            )
 
-            note_url = item.get("note_url", "").strip()
-            if note_url.startswith(("http://", "https://")):
-                st.link_button("📖 関連するnote記事・予想問題を見る", note_url)
+            note_url = str(item.get("note_url", "") or "").strip()
+            if note_url:
+                target_url = note_url if note_url.startswith(("http://", "https://")) else f"https://{note_url}"
+                st.link_button("📖 関連するnote記事・予想問題を見る", target_url)
 
 # 6. 折りたたみ式の「できた問題・学習管理表」
 history_dict = st.session_state.get("solved_history", {})
