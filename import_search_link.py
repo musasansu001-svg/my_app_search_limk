@@ -4,6 +4,8 @@ import unicodedata
 import pandas as pd
 import streamlit as st
 
+GA_ID = "G-KX2BKC79RK"
+
 CSV_PATH = "question.csv"  # リポジトリのCSV名に合わせて設定
 BASE_DIR = Path(__file__).resolve().parent
 
